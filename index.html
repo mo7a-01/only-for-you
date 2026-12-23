@@ -5831,7 +5831,8 @@ function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
   function build() {
     renderer = createRenderer(canvas, { landingDust: dust, watched: hertz > 0 });
     if (!renderer) return say('failed');
-    if (!pace.level && WEAK_CHIPS.test(renderer.chip)) pace.level = 2;
+    const phone = navigator.userAgent;
+    if (!pace.level) pace.level = /Android/.test(phone) || WEAK_CHIPS.test(renderer.chip) ? 3 : /iPhone/.test(phone) && hertz === 60 ? 1 : 0;
     warming = true;
     screen.dpr = 0;
     for (const page of card.pages) page.picture = null; // the chip forgot them
