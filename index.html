@@ -4570,7 +4570,7 @@ function createRenderer(canvas, { landingDust, watched }) {
     const kind = canHalf ? gl.RGBA16F : gl.RGBA8;
     const offered = gl.getInternalformatParameter(gl.RENDERBUFFER, kind, gl.SAMPLES);
     const scene = picture(width, height);
-    for (const looks of [lean ? 0 : Math.min(4, (offered && offered[0]) || 0), 0]) {
+    for (const looks of [Math.min(4, (offered && offered[0]) || 0), 0]) {
       const target = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       const layers = [[gl.COLOR_ATTACHMENT0, kind], [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24]].map(([spot, format]) => {
@@ -4628,7 +4628,6 @@ function createRenderer(canvas, { landingDust, watched }) {
   let print = white;
   let grid = null;
   let quality = 2; // samples across one bead
-  let lean = false; // a weak chip: no smoothing of edges, no shadows
   function resize(width, height, bead, dpr) {
     const fine = (dpr * 2) / bead;
     const across = Math.ceil(width / bead);
@@ -4715,7 +4714,7 @@ function createRenderer(canvas, { landingDust, watched }) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.5, 3);
-      if (!lean) drawBouquet(frame, frame.shade, true); // else the cleared map casts no shadow
+      drawBouquet(frame, frame.shade, true);
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
     onto(scene.draft, scene.width, scene.height);
@@ -4802,11 +4801,6 @@ function createRenderer(canvas, { landingDust, watched }) {
     done,
     get quality() { return quality; },
     set quality(samples) { quality = samples; }, // from the next resize on
-    set lean(on) { lean = on; },
-    get chip() {
-      const names = gl.getExtension('WEBGL_debug_renderer_info');
-      return String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-    },
     resize,
     photo,
     forgetPhoto: (map) => gl.deleteTexture(map),
@@ -5404,9 +5398,7 @@ const FACE_TIME = 9; // seconds a found name stays
 const SPOKEN = 5.4; // seconds until the last word under it has come
 const FOLLOW = 42; // how tightly the view follows a finger
 const GLIDE = 3.2; // and how gently it moves by itself
-const LEVELS = [{ dpr: 3, bead: 1, samples: 2 }, { dpr: 2, bead: 1.5, samples: 2 }, { dpr: 2, bead: 2, samples: 2 },
-  { dpr: 1.5, bead: 2, samples: 1, lean: true }, { dpr: 1, bead: 3, samples: 1, lean: true }];
-const WEAK_CHIPS = /Adreno \(TM\) ([345]\d\d|6[01]\d)|Mali-(4|T|G31|G51|G52)|PowerVR|SwiftShader|llvmpipe/i;
+const LEVELS = [{ dpr: 3, bead: 1, samples: 2 }, { dpr: 2, bead: 1.5, samples: 2 }, { dpr: 2, bead: 2, samples: 2 }];
 function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
   const dance = createDance(beats);
   const flowers = createFlowers();
@@ -5436,7 +5428,7 @@ function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
   let secretAge = 0;
   let nextDrop = 1.5;
   let warming = true;
-  const pace = { level: 0, best: 1 / 60, sum: 0, count: 0, late: 0, slow: 0, before: null, vain: 0, skip: 0 };
+  const pace = { level: 0, best: 1 / 60, sum: 0, count: 0, late: 0, slow: 0, before: null, vain: 0 };
   const started = () => clock >= 0;
   const told = {};
   function tell(name, on) {
@@ -5690,7 +5682,7 @@ function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
   }
   function fit() {
     refit = false;
-    const { dpr: most, bead, samples, lean } = LEVELS[pace.level];
+    const { dpr: most, bead, samples } = LEVELS[pace.level];
     const dpr = Math.min(most, size.ratio);
     const width = Math.max(2, Math.round(size.width * dpr));
     const height = Math.max(2, Math.round(size.height * dpr));
@@ -5698,7 +5690,6 @@ function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
       canvas.width = width;
       canvas.height = height;
       renderer.quality = samples;
-      renderer.lean = Boolean(lean);
       renderer.resize(width, height, Math.max(3, Math.round(dpr * bead)), dpr);
     }
     screen = { width: size.width, height: size.height, dpr, level: pace.level };
@@ -5771,8 +5762,7 @@ function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
   }
   function watchPace(real) {
     if (pace.period !== loop.period) Object.assign(pace, { period: loop.period, sum: 0, count: 0, late: 0, slow: 0 });
-    if (real > 0.6 || warming || pace.vain > 1) return; // longer: it was not being drawn at all
-    if (pace.skip > 0) { pace.skip -= real; return; }
+    if (real > 0.25 || warming || pace.vain > 1) return;
     pace.sum += real;
     if (real > 1.5 * (loop.period / 1000 || pace.best)) pace.late++;
     if (++pace.count < 60 && pace.sum < 1.5) return;
@@ -5783,21 +5773,18 @@ function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
     Object.assign(pace, { sum: 0, count: 0, late: 0 });
     if (clock < 1) return;
     if (before) {
-      if (average < 0.045 && late > before.late * 0.5 && average > before.average * 0.9) {
-        pace.level -= before.steps;
+      if (late > before.late * 0.5 && average > before.average * 0.9) {
+        pace.level--;
         pace.vain++;
-        pace.skip = 2.5;
         refit = true;
       }
       pace.before = null;
       return;
     }
-    pace.slow = late > (hertz ? 0.07 : 0.19) * (1 + Math.min(pace.level, 1)) ? pace.slow + 1 : 0;
+    pace.slow = late > (hertz ? 0.07 : 0.19) * (1 + pace.level) ? pace.slow + 1 : 0;
     if (pace.slow < 2 || pace.level === LEVELS.length - 1) return;
-    const steps = late > 0.8 ? Math.min(2, LEVELS.length - 1 - pace.level) : 1;
-    Object.assign(pace, { before: { late, average, steps }, slow: 0 });
-    pace.level += steps;
-    pace.skip = 2.5;
+    Object.assign(pace, { before: { late, average }, slow: 0 });
+    pace.level++;
     refit = true;
   }
   function frame(passed) {
@@ -5831,8 +5818,6 @@ function createScene(canvas, { calm, beats, pages, hertz, count }, say) {
   function build() {
     renderer = createRenderer(canvas, { landingDust: dust, watched: hertz > 0 });
     if (!renderer) return say('failed');
-    const phone = navigator.userAgent;
-    if (!pace.level) pace.level = /Android/.test(phone) || WEAK_CHIPS.test(renderer.chip) ? 3 : /iPhone/.test(phone) && hertz === 60 ? 1 : 0;
     warming = true;
     screen.dpr = 0;
     for (const page of card.pages) page.picture = null; // the chip forgot them
